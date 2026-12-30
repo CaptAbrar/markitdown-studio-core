@@ -44,7 +44,7 @@
     "./utils": "./src/utils.js"
   },
   "bin": {
-    "markitdown-studio": "./bin/markitdown-studio.mjs"
+    "markitdown-studio": "bin/markitdown-studio.mjs"
   },
   "files": [
     "bin/",
