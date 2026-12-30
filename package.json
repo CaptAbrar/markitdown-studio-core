@@ -1,0 +1,85 @@
+{
+  "name": "markitdown-studio-core",
+  "version": "1.2.0",
+  "description": "Local-first document-to-Markdown converter core, extraction summary analyzer, and CLI from MarkItDown Studio.",
+  "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "Sheikh Azwad Abrar Nabil",
+    "email": "captainbangladesh109@gmail.com",
+    "url": "https://markitdown.neosparkx.com"
+  },
+  "homepage": "https://markitdown.neosparkx.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CaptAbrar/markitdown-studio-core.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CaptAbrar/markitdown-studio-core/issues"
+  },
+  "keywords": [
+    "markdown",
+    "markitdown",
+    "document-converter",
+    "html-to-markdown",
+    "csv-to-markdown",
+    "xml-to-markdown",
+    "pdf",
+    "docx",
+    "llm",
+    "cli",
+    "token-savings"
+  ],
+  "main": "./src/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./converter": "./src/converter.js",
+    "./extractionSummary": "./src/extractionSummary.js",
+    "./supportedFormats": "./src/supportedFormats.js",
+    "./llmUrls": "./src/llmUrls.js",
+    "./utils": "./src/utils.js"
+  },
+  "bin": {
+    "markitdown-studio": "./bin/markitdown-studio.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "!src/**/*.test.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test src/converter.test.js src/extractionSummary.test.js",
+    "cli": "node ./bin/markitdown-studio.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "peerDependencies": {
+    "jszip": "^3.10.1",
+    "mammoth": "^1.8.0",
+    "pdfjs-dist": "^4.0.0 || ^5.0.0 || ^6.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "peerDependenciesMeta": {
+    "jszip": {
+      "optional": true
+    },
+    "mammoth": {
+      "optional": true
+    },
+    "pdfjs-dist": {
+      "optional": true
+    },
+    "xlsx": {
+      "optional": true
+    }
+  }
+}
