@@ -79,11 +79,19 @@ export interface ValidationResult {
   error: string | null
 }
 
+export interface PdfTextItemLike {
+  str: string
+  transform: number[]
+  width?: number
+}
+
 export function convertFile(file: FileLike, options?: ConvertFileOptions): Promise<ConversionResult>
+export function deduplicateRepeatedTableRows(pageTables: string[][][]): string[][][]
 export function dehyphenatePdfLines(text: string | null | undefined): string
 export function isLikelyScannedPdf(input: ScannedPdfInput): boolean
 export function nodeToMarkdown(node: unknown, listDepth?: number): string
 export function sanitizeDocxBase64Images(markdown: string | null | undefined): string
+export function splitPdfMultiColumnItems(items: PdfTextItemLike[], yTolerance?: number): string[]
 
 export function computeExtractionSummary(result?: ExtractionSummaryInput): ExtractionSummary
 
