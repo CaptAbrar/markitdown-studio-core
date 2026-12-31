@@ -1,6 +1,6 @@
 {
   "name": "markitdown-studio-core",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Local-first document-to-Markdown converter core, extraction summary analyzer, and CLI from MarkItDown Studio.",
   "type": "module",
   "license": "MIT",
@@ -58,7 +58,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node --test src/converter.test.js src/extractionSummary.test.js",
+    "test": "node --test src/converter.test.js src/extractionSummary.test.js src/cli.test.js",
     "cli": "node ./bin/markitdown-studio.mjs",
     "pack:check": "npm pack --dry-run"
   },

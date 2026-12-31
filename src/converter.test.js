@@ -7,10 +7,12 @@ if (typeof globalThis.DOMMatrix === 'undefined') {
 
 const {
   convertFile,
+  deduplicateRepeatedTableRows,
   dehyphenatePdfLines,
   isLikelyScannedPdf,
   nodeToMarkdown,
   sanitizeDocxBase64Images,
+  splitPdfMultiColumnItems,
 } = await import('./converter.js')
 
 const {
@@ -506,5 +508,102 @@ describe('Node convertFile built-in formats and helpers', () => {
     const payload = buildLLMPayload([{ fileName: 'a.md', markdown: 'Hello' }], 'Summarize:')
     assert.ok(payload.startsWith('Summarize:'))
     assert.ok(payload.includes('Hello'))
+  })
+})
+
+describe('splitPdfMultiColumnItems', () => {
+  it('separates clean two-column PDF pages so dehyphenation never merges across columns', () => {
+    const items = [
+      { str: 'The algo-', transform: [1, 0, 0, 1, 40, 700], width: 48 },
+      { str: 'Second col-', transform: [1, 0, 0, 1, 320, 700], width: 58 },
+      { str: 'rithm works', transform: [1, 0, 0, 1, 40, 684], width: 58 },
+      { str: 'umn stays', transform: [1, 0, 0, 1, 320, 684], width: 50 },
+      { str: 'offline and', transform: [1, 0, 0, 1, 40, 668], width: 56 },
+      { str: 'completely', transform: [1, 0, 0, 1, 320, 668], width: 54 },
+      { str: 'locally.', transform: [1, 0, 0, 1, 40, 652], width: 40 },
+      { str: 'separate.', transform: [1, 0, 0, 1, 320, 652], width: 44 },
+    ]
+
+    const lines = splitPdfMultiColumnItems(items)
+    const md = dehyphenatePdfLines(lines.join('\n'))
+
+    assert.equal(
+      md,
+      [
+        'The algorithm works',
+        'offline and',
+        'locally.',
+        '',
+        'Second column stays',
+        'completely',
+        'separate.',
+      ].join('\n')
+    )
+    assert.ok(!md.includes('algo- Second'))
+    assert.ok(!md.includes('algorithm Second'))
+  })
+
+  it('keeps single-column prose and bridged rows in reading order', () => {
+    const items = [
+      { str: 'Full width header spanning both columns cleanly', transform: [1, 0, 0, 1, 40, 740], width: 380 },
+      { str: 'Left col', transform: [1, 0, 0, 1, 40, 700], width: 45 },
+      { str: 'Right col', transform: [1, 0, 0, 1, 320, 700], width: 50 },
+      { str: 'Left two', transform: [1, 0, 0, 1, 40, 684], width: 45 },
+      { str: 'Right two', transform: [1, 0, 0, 1, 320, 684], width: 50 },
+      { str: 'Left three', transform: [1, 0, 0, 1, 40, 668], width: 52 },
+      { str: 'Right three', transform: [1, 0, 0, 1, 320, 668], width: 58 },
+      { str: 'Left four', transform: [1, 0, 0, 1, 40, 652], width: 48 },
+      { str: 'Right four', transform: [1, 0, 0, 1, 320, 652], width: 52 },
+    ]
+
+    const lines = splitPdfMultiColumnItems(items)
+    assert.equal(lines[0], 'Full width header spanning both columns cleanly')
+    assert.equal(lines[1], 'Left col Right col')
+  })
+
+  it('returns empty array on empty or invalid input', () => {
+    assert.deepEqual(splitPdfMultiColumnItems([]), [])
+    assert.deepEqual(splitPdfMultiColumnItems(null), [])
+  })
+})
+
+describe('deduplicateRepeatedTableRows', () => {
+  it('removes running page noise and repeated header rows on continuation pages', () => {
+    const pages = [
+      [
+        ['Metric', 'Value', 'Notes'],
+        ['Latency', '12 ms', 'p50'],
+        ['Page 1 of 3', '', ''],
+      ],
+      [
+        ['2026-12-31', '', ''],
+        ['Metric', 'Value', 'Notes'],
+        ['Throughput', '420/s', 'sustained'],
+        ['Page 2 of 3', '', ''],
+      ],
+      [
+        ['  metric ', 'VALUE', 'notes'],
+        ['Errors', '0', 'clean'],
+        ['3', '', ''],
+      ],
+    ]
+
+    assert.deepEqual(deduplicateRepeatedTableRows(pages), [
+      [
+        ['Metric', 'Value', 'Notes'],
+        ['Latency', '12 ms', 'p50'],
+      ],
+      [
+        ['Throughput', '420/s', 'sustained'],
+      ],
+      [
+        ['Errors', '0', 'clean'],
+      ],
+    ])
+  })
+
+  it('handles empty inputs safely', () => {
+    assert.deepEqual(deduplicateRepeatedTableRows([]), [])
+    assert.deepEqual(deduplicateRepeatedTableRows(null), [])
   })
 })

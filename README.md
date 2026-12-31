@@ -24,14 +24,17 @@ npm install pdfjs-dist mammoth jszip xlsx
 ```bash
 npx markitdown-studio report.html --summary
 npx markitdown-studio data.csv -o data.md
+cat page.html | npx markitdown-studio --format html --fail-under 25 --json
 npx markitdown-studio feed.xml --json
 ```
 
 Options:
 
+- `-f, --format <ext>` — input format override or stdin format (e.g. `html`, `csv`, `json`, `xml`, `txt`, `md`)
 - `-o, --output <path>` — write converted Markdown (or JSON with `--json`) to a file
 - `--summary` — print extraction summary and token-savings estimate to stderr
-- `--json` — output structured JSON including `summary` and token metrics
+- `--json` — output structured JSON including `summary`, token metrics, and `threshold` (when `--fail-under` is set)
+- `--fail-under <percent>` — exit with code `2` if estimated token savings % is below the threshold (CI gate)
 - `-v, --version` — print package version
 - `-h, --help` — show help
 

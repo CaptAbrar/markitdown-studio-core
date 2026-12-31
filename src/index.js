@@ -1,9 +1,11 @@
 export {
   convertFile,
+  deduplicateRepeatedTableRows,
   dehyphenatePdfLines,
   isLikelyScannedPdf,
   nodeToMarkdown,
   sanitizeDocxBase64Images,
+  splitPdfMultiColumnItems,
 } from './converter.js'
 
 export { computeExtractionSummary } from './extractionSummary.js'

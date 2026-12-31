@@ -476,6 +476,148 @@ function mergePartialNumberingLines(text) {
   return result.join('\n')
 }
 
+export function splitPdfMultiColumnItems(items, yTolerance = 5) {
+  const validItems = Array.isArray(items)
+    ? items.filter(it => it && typeof it.str === 'string' && it.str.trim() && Array.isArray(it.transform))
+    : []
+  if (validItems.length === 0) return []
+
+  const getStartX = it => Number(it.transform[4]) || 0
+  const getEndX = it => {
+    const startX = getStartX(it)
+    if (Number.isFinite(it.width) && it.width > 0) return startX + it.width
+    return startX + it.str.trim().length * 4
+  }
+
+  const rowsByY = new Map()
+  let minX = Infinity
+  let maxX = -Infinity
+
+  for (const item of validItems) {
+    const x = getStartX(item)
+    const endX = getEndX(item)
+    if (x < minX) minX = x
+    if (endX > maxX) maxX = endX
+    const yKey = Math.round((Number(item.transform[5]) || 0) / yTolerance) * yTolerance
+    if (!rowsByY.has(yKey)) rowsByY.set(yKey, [])
+    rowsByY.get(yKey).push(item)
+  }
+
+  const sortedYKeys = Array.from(rowsByY.keys()).sort((a, b) => b - a)
+  const sortedRows = sortedYKeys.map(yKey => ({
+    yKey,
+    items: rowsByY.get(yKey).sort((a, b) => getStartX(a) - getStartX(b)),
+  }))
+
+  const totalSpan = maxX - minX
+  if (totalSpan > 0 && sortedRows.length >= 4) {
+    const minGutterGap = totalSpan * 0.2
+    const candidateSplits = []
+
+    for (const row of sortedRows) {
+      if (row.items.length < 2) continue
+      let bestGap = 0
+      let bestSplit = null
+      for (let i = 0; i < row.items.length - 1; i++) {
+        const cur = row.items[i]
+        const next = row.items[i + 1]
+        const curEnd = Math.min(getEndX(cur), getStartX(next))
+        const gap = getStartX(next) - curEnd
+        if (gap > bestGap) {
+          bestGap = gap
+          bestSplit = (curEnd + getStartX(next)) / 2
+        }
+      }
+      if (bestSplit !== null && bestGap >= minGutterGap) {
+        candidateSplits.push(bestSplit)
+      }
+    }
+
+    if (candidateSplits.length >= 4) {
+      const sortedSplits = candidateSplits.slice().sort((a, b) => a - b)
+      const gutterX = sortedSplits[Math.floor(sortedSplits.length / 2)]
+      const hasBridge = sortedRows.some(row => {
+        for (const item of row.items) {
+          const sx = getStartX(item)
+          const ex = getEndX(item)
+          if (sx < gutterX - 8 && ex > gutterX + 8) return true
+        }
+        for (let i = 0; i < row.items.length - 1; i++) {
+          const curEnd = Math.min(getEndX(row.items[i]), getStartX(row.items[i + 1]))
+          const nextStart = getStartX(row.items[i + 1])
+          if (curEnd <= gutterX && nextStart >= gutterX && nextStart - curEnd < totalSpan * 0.12) {
+            return true
+          }
+        }
+        return false
+      })
+
+      if (!hasBridge) {
+        const leftLines = []
+        const rightLines = []
+        for (const row of sortedRows) {
+          const left = []
+          const right = []
+          for (const item of row.items) {
+            if (getStartX(item) < gutterX) {
+              left.push(item.str.trim())
+            } else {
+              right.push(item.str.trim())
+            }
+          }
+          if (left.length > 0) leftLines.push(left.join(' ').trim())
+          if (right.length > 0) rightLines.push(right.join(' ').trim())
+        }
+        if (leftLines.length >= 2 && rightLines.length >= 2) {
+          return [...leftLines, '', ...rightLines]
+        }
+      }
+    }
+  }
+
+  return sortedRows
+    .map(row => row.items.map(it => it.str.trim()).filter(Boolean).join(' ').trim())
+    .filter(Boolean)
+}
+
+export function deduplicateRepeatedTableRows(pageTables) {
+  if (!Array.isArray(pageTables) || pageTables.length === 0) return []
+
+  const normalizeRowKey = row =>
+    Array.isArray(row)
+      ? row.map(cell => String(cell ?? '').trim().replace(/\s+/g, ' ').toLowerCase()).join('\u0000')
+      : ''
+
+  let primaryHeaderKey = null
+
+  return pageTables.map((tableRows, pageIdx) => {
+    if (!Array.isArray(tableRows) || tableRows.length === 0) return []
+
+    const cleaned = []
+    for (const row of tableRows) {
+      if (!Array.isArray(row)) continue
+      const joined = row.map(c => String(c ?? '').trim()).filter(Boolean).join(' ')
+      if (!joined) continue
+      if (isPdfHeaderOrPageNoiseLine(joined)) continue
+
+      const rowKey = normalizeRowKey(row)
+      if (primaryHeaderKey === null) {
+        primaryHeaderKey = rowKey
+        cleaned.push(row)
+        continue
+      }
+
+      if (pageIdx > 0 && rowKey === primaryHeaderKey) {
+        continue
+      }
+
+      cleaned.push(row)
+    }
+
+    return cleaned
+  })
+}
+
 async function convertPdf(file) {
   let pdfjsLib
   try {
@@ -492,13 +634,10 @@ async function convertPdf(file) {
   const arrayBuffer = await file.arrayBuffer()
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise
   const totalPages = pdf.numPages
-  const markdownLines = []
   let totalExtractedChars = 0
   const pageCharCounts = []
   const pageLines = []
-
-  markdownLines.push(`# ${file.name.replace(/\.pdf$/i, '')}`)
-  markdownLines.push('')
+  const parsedPages = []
 
   for (let i = 1; i <= totalPages; i++) {
     const page = await pdf.getPage(i)
@@ -513,9 +652,6 @@ async function convertPdf(file) {
       }
     }
     pageCharCounts.push(pageChars)
-
-    markdownLines.push(`<!-- Page ${i} -->`)
-    markdownLines.push('')
 
     const yTolerance = 5
     const rowsByY = new Map()
@@ -543,45 +679,72 @@ async function convertPdf(file) {
     const isTabular = multiColumnRows.length >= 3 &&
       multiColumnRows.length > rowData.length * 0.4
 
-    if (isTabular) {
-      const maxCols = Math.max(...rowData.map(r => r.length))
-      const normalizedRows = rowData.map(row => {
-        while (row.length < maxCols) row.push('')
-        return row
-      })
+    parsedPages.push({
+      pageNumber: i,
+      isTabular,
+      rowData,
+      items: textContent.items,
+    })
+  }
 
-      if (normalizedRows.length > 0) {
-        const header = normalizedRows[0]
-        const sep = header.map(() => '---')
-        markdownLines.push('| ' + header.join(' | ') + ' |')
-        markdownLines.push('| ' + sep.join(' | ') + ' |')
-        for (let r = 1; r < normalizedRows.length; r++) {
-          markdownLines.push('| ' + normalizedRows[r].join(' | ') + ' |')
+  const tabularIndices = []
+  const tabularMatrices = []
+  for (let idx = 0; idx < parsedPages.length; idx++) {
+    if (parsedPages[idx].isTabular) {
+      tabularIndices.push(idx)
+      tabularMatrices.push(parsedPages[idx].rowData)
+    }
+  }
+
+  const dedupedTables = deduplicateRepeatedTableRows(tabularMatrices)
+  const dedupedByPage = new Map()
+  for (let t = 0; t < tabularIndices.length; t++) {
+    dedupedByPage.set(tabularIndices[t], dedupedTables[t])
+  }
+
+  const markdownLines = []
+  markdownLines.push(`# ${file.name.replace(/\.pdf$/i, '')}`)
+  markdownLines.push('')
+
+  for (let idx = 0; idx < parsedPages.length; idx++) {
+    const pageEntry = parsedPages[idx]
+    markdownLines.push(`<!-- Page ${pageEntry.pageNumber} -->`)
+    markdownLines.push('')
+
+    if (pageEntry.isTabular) {
+      const cleanedRows = dedupedByPage.get(idx) || []
+      if (cleanedRows.length > 0) {
+        const maxCols = Math.max(...cleanedRows.map(r => r.length))
+        const normalizedRows = cleanedRows.map(row => {
+          const copy = row.slice()
+          while (copy.length < maxCols) copy.push('')
+          return copy
+        })
+
+        const isContinuation = tabularIndices.indexOf(idx) > 0
+        if (!isContinuation) {
+          const header = normalizedRows[0]
+          const sep = header.map(() => '---')
+          markdownLines.push('| ' + header.join(' | ') + ' |')
+          markdownLines.push('| ' + sep.join(' | ') + ' |')
+          for (let r = 1; r < normalizedRows.length; r++) {
+            markdownLines.push('| ' + normalizedRows[r].join(' | ') + ' |')
+          }
+        } else {
+          for (let r = 0; r < normalizedRows.length; r++) {
+            markdownLines.push('| ' + normalizedRows[r].join(' | ') + ' |')
+          }
         }
         markdownLines.push('')
       }
     } else {
-      const pageProseLines = []
-      let lastY = null
-      let line = ''
-
-      for (const item of textContent.items) {
-        if (item.str.trim() === '') continue
-        if (lastY !== null && Math.abs(item.transform[5] - lastY) > 2) {
-          if (line.trim()) pageProseLines.push(line.trim())
-          line = ''
-        }
-        line += item.str + ' '
-        lastY = item.transform[5]
-      }
-      if (line.trim()) pageProseLines.push(line.trim())
-
+      const pageProseLines = splitPdfMultiColumnItems(pageEntry.items)
       if (pageProseLines.length > 0) {
         markdownLines.push(dehyphenatePdfLines(pageProseLines.join('\n')))
       }
     }
 
-    if (i < totalPages) {
+    if (pageEntry.pageNumber < totalPages) {
       markdownLines.push('')
       markdownLines.push('---')
       markdownLines.push('')
